@@ -1,0 +1,808 @@
+🏗️ 基础结构
+模板信息
+<pre><code>[info]
+id = "string"          # 模板唯一标识，必填
+name = "string"        # 模板显示名称
+author = "string"      # 作者
+level = "enum"         # 风险等级：low, medium, high, critical
+description = "string" # 详细描述
+tags = ["string"]      # 标签分类
+reference = ["string"] # 参考链接</code></pre>示例：
+<pre><code>[info]
+id = "cve-2021-12345"
+name = "Apache Log4j2 RCE"
+author = "security-team"
+level = "critical"
+description = "Apache Log4j2远程代码执行漏洞"
+tags = ["cve", "rce", "log4j"]
+reference = [
+    "https://nvd.nist.gov/vuln/detail/CVE-2021-44228",
+    "https://logging.apache.org/log4j/2.x/security.html"
+]</code></pre>
+
+请求配置
+<pre><code>[req]
+method = "string"      # HTTP方法：GET, POST, PUT, DELETE, PATCH, HEAD, OPTIONS
+path = ["string"]      # 请求路径，支持多个，使用第一个成功访问的
+headers = {key = "value"} # HTTP请求头
+body = "string"        # 请求体，支持多行字符串
+timeout = 10           # 超时时间（秒）
+redirects = true       # 是否跟随重定向
+verify_ssl = false     # 是否验证SSL证书</code></pre>示例：
+<pre><code>[req]
+method = "POST"
+path = ["/api/v1/login", "/login.php"]
+headers = {
+    "User-Agent" = "Mozilla/5.0 {{rand_str(10)}}",
+    "Content-Type" = "application/json",
+    "X-Forwarded-For" = "{{rand_ip}}"
+}
+body = '''
+{
+    "username": "admin",
+    "password": "{{rand_str(12)}}",
+    "remember": true
+}
+'''
+timeout = 15
+redirects = true
+verify_ssl = false</code></pre>
+
+🔢 变量系统
+静态变量
+<pre><code>[vars]
+# 键值对形式定义变量
+变量名 = "值"          # 支持字符串、数字、布尔值
+# 变量可在后续任何地方使用 {{变量名}}</code></pre>示例：
+<pre><code>[vars]
+admin_user = "administrator"
+default_port = 8080
+api_path = "/api/v2"
+use_ssl = true
+base_domain = "example.com"</code></pre>
+
+文件载荷
+<pre><code>[[files]]
+name = "string"        # 载荷名称，在模板中引用为 {{files.name}}
+path = "string"        # 文件路径（相对或绝对）
+type = "string"        # 载荷类型：wordlist, lines, csv (默认: lines)</code></pre>示例：
+<pre><code># 从文件加载用户名列表
+[[files]]
+name = "usernames"
+path = "wordlists/common_users.txt"
+type = "lines"
+# 从文件加载密码列表
+[[files]]
+name = "passwords"
+path = "wordlists/top_passwords.txt"
+# 在请求中使用
+[req]
+path = ["/login?user={{usernames}}&pass={{passwords}}"]</code></pre>
+
+🎯 匹配器系统
+基础配置
+所有匹配器都支持以下公共字段：
+<pre><code>[[matches]]
+type = "enum"          # 匹配器类型：word, regex, code, expr, binary, size
+logic = "enum"         # 逻辑关系：and, or (默认: and)
+area = "enum"          # 匹配区域：body, header, all, raw (默认: body)
+negative = false       # 是否反向匹配（默认: false）</code></pre>
+
+关键词匹配
+<pre><code>[[matches]]
+type = "word"
+items = ["string"]     # 要匹配的关键词列表
+case_sensitive = false # 是否区分大小写（默认: false）</code></pre>示例：
+<pre><code># 匹配登录成功的关键词
+[[matches]]
+type = "word"
+items = ["登录成功", "Welcome", "Dashboard"]
+logic = "or"
+area = "body"
+
+# 匹配错误信息（区分大小写）
+[[matches]]
+type = "word"
+items = ["SQL syntax", "MySQL Error"]
+case_sensitive = true
+logic = "or"
+negative = true  # 反向匹配，即不存在这些关键词</code></pre>
+
+正则匹配
+<pre><code>[[matches]]
+type = "regex"
+patterns = ["string"]  # 正则表达式列表
+multiline = false      # 是否多行模式（默认: false）
+dotall = false         # .是否匹配换行符（默认: false）
+case_insensitive = false # 是否忽略大小写（默认: false）</code></pre>示例：
+<pre><code># 匹配Linkerd服务
+[[matches]]
+type = "regex"
+patterns = [
+    "(?mi)^Via\\s*?:.*?linkerd.*$",  # 匹配响应头中的Linkerd
+    "Server:\\s*linkerd/\\d+\\.\\d+"  # 匹配Server头
+]
+logic = "or"
+area = "header"
+
+# 匹配敏感信息泄露
+[[matches]]
+type = "regex"
+patterns = [
+    "password\\s*[=:]\\s*['\"]?[^\\s'\"]+['\"]?",  # 密码字段
+    "api[_-]?key\\s*[=:]\\s*['\"]?[a-zA-Z0-9]{20,}['\"]?"  # API密钥
+]
+multiline = true
+dotall = true</code></pre>
+
+状态码匹配
+<pre><code>[[matches]]
+type = "code"
+codes = [integer]      # 有效的HTTP状态码列表</code></pre>示例：
+<pre><code># 匹配200或302状态码
+[[matches]]
+type = "code"
+codes = [200, 302]
+
+# 匹配非404状态码
+[[matches]]
+type = "code"
+codes = [404]
+negative = true  # 反向匹配，即状态码不是404</code></pre>
+
+表达式匹配
+<pre><code>[[matches]]
+type = "expr"
+exprs = ["string"]     # DSL表达式列表</code></pre>
+表达式可用变量：
+<pre><code>resp.code - HTTP状态码
+resp.body - 响应体内容
+resp.header - 响应头内容
+resp.time - 响应时间（秒）
+resp.size - 响应体大小（字节）
+req.url - 请求URL
+req.host - 请求主机
+req.port - 请求端口</code></pre>示例：
+<pre><code># 复杂条件匹配
+[[matches]]
+type = "expr"
+exprs = [
+    "resp.code == 200",                      # 状态码200
+    "str_has(resp.body, 'success')",         # 包含success
+    "!str_has(resp.body, 'error')",          # 不包含error
+    "resp.time < 2.5",                       # 响应时间小于2.5秒
+    "resp.size > 100 && resp.size < 50000",  # 响应大小在100-50000字节之间
+    "str_has(resp.header, 'Content-Type') && str_has(resp.header['Content-Type'], 'json')"  # JSON响应
+]
+logic = "and"</code></pre>
+
+二进制匹配
+<pre><code>[[matches]]
+type = "binary"
+bytes = ["string"]     # 十六进制字节序列列表
+offset = 0             # 开始匹配的偏移量（字节）</code></pre>示例：
+<pre><code># 匹配PDF文件
+[[matches]]
+type = "binary"
+bytes = ["25504446"]  # %PDF的十六进制
+area = "raw"
+
+# 匹配ZIP文件（多个文件头）
+[[matches]]
+type = "binary"
+bytes = ["504B0304", "504B0506", "504B0708"]  # ZIP文件头
+logic = "or"</code></pre>
+
+大小匹配
+<pre><code>[[matches]]
+type = "size"
+min = integer          # 最小字节数
+max = integer          # 最大字节数</code></pre>示例：
+<pre><code># 匹配响应体大小
+[[matches]]
+type = "size"
+min = 1000    # 至少1000字节
+max = 10000   # 最多10000字节</code></pre>
+
+🔍 提取器系统
+基础配置
+所有提取器都支持以下公共字段：
+<pre><code>[[gets]]
+type = "enum"          # 提取器类型：regex, json, xpath, keyval, expr
+name = "string"        # 提取结果的变量名
+area = "enum"          # 提取区域：body, header, all, raw (默认: body)
+internal = false       # 是否为内部变量（不输出结果）</code></pre>
+
+正则提取
+<pre><code>[[gets]]
+type = "regex"
+patterns = ["string"]  # 正则表达式列表
+group = 1              # 捕获组编号（默认: 1）
+multiline = false      # 是否多行模式
+dotall = false         # .是否匹配换行符
+case_insensitive = false # 是否忽略大小写</code></pre>示例：
+<pre><code># 提取CSRF令牌
+[[gets]]
+type = "regex"
+name = "csrf_token"
+patterns = [
+    'name="csrf_token" value="([^"]+)"',
+    'csrf_token["\']?\\s*[:=]\\s*["\']?([^"\'\s]+)'
+]
+group = 1
+logic = "or"  # 任一匹配即提取
+
+# 提取所有邮箱地址
+[[gets]]
+type = "regex"
+name = "emails"
+patterns = ['[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,}']
+group = 0  # 提取整个匹配
+multiline = true</code></pre>
+
+JSON提取
+<pre><code>[[gets]]
+type = "json"
+paths = ["string"]     # JSONPath表达式列表</code></pre>
+JSONPath语法：
+<pre><code>$.key - 根对象下的key
+$['key'] - 同上
+$.array[0] - 数组第一个元素
+$..key - 递归查找所有key
+$.* - 所有元素</code></pre>示例：
+<pre><code># 从JSON响应提取数据
+[[gets]]
+type = "json"
+name = "access_token"
+paths = [
+    "$.access_token",
+    "$.data.token",
+    "$.result.auth_token"
+]
+
+# 提取用户信息
+[[gets]]
+type = "json"
+name = "user_id"
+paths = ["$.user.id"]
+
+[[gets]]
+type = "json"
+name = "user_email"
+paths = ["$.user.email"]</code></pre>
+
+XML/HTML提取
+<pre><code>[[gets]]
+type = "xpath"
+selectors = ["string"] # XPath表达式列表
+attribute = "string"   # 要提取的属性名（可选）</code></pre>示例：
+<pre><code># 提取页面标题
+[[gets]]
+type = "xpath"
+name = "page_title"
+selectors = ["//title/text()"]
+
+# 提取表单action
+[[gets]]
+type = "xpath"
+name = "form_action"
+selectors = ["//form/@action"]
+attribute = "action"
+
+# 提取所有链接
+[[gets]]
+type = "xpath"
+name = "all_links"
+selectors = ["//a/@href"]</code></pre>
+
+键值对提取
+<pre><code>[[gets]]
+type = "keyval"
+keys = ["string"]      # 要提取的键名列表</code></pre>
+支持的键值对格式：
+<pre><code>key: value
+key=value
+"key": "value"
+'key': 'value'</code></pre>示例：
+<pre><code># 提取Cookie中的会话信息
+[[gets]]
+type = "keyval"
+name = "session_id"
+keys = ["session", "sessid", "PHPSESSID"]
+area = "header"
+
+# 提取响应头中的信息
+[[gets]]
+type = "keyval"
+name = "server_info"
+keys = ["Server", "X-Powered-By", "X-Generator"]</code></pre>
+
+表达式提取
+<pre><code>[[gets]]
+type = "expr"
+exprs = ["string"]     # 计算表达式列表</code></pre>示例：
+<pre><code># 计算响应哈希
+[[gets]]
+type = "expr"
+name = "body_hash"
+exprs = ["hash_md5(resp.body)"]
+
+# 生成唯一标识
+[[gets]]
+type = "expr"
+name = "request_id"
+exprs = ["str_join('req_', hash_md5(str_join(req.host, time_now)))"]
+
+# 提取响应时间信息
+[[gets]]
+type = "expr"
+name = "response_stats"
+exprs = ["str_join('size:', resp.size, ' time:', resp.time)"]</code></pre>
+
+⚙️ 辅助函数库
+字符串函数
+连接字符串
+<pre><code># 示例
+path = "/api/{{str_join('user', id, '/profile')}}"
+# 结果: /api/user123/profile</code></pre>
+
+截取子串
+<pre><code># 示例
+short_hash = "{{str_cut(full_hash, 0, 8)}}"
+# 从full_hash中取前8个字符</code></pre>
+
+检查包含
+<pre><code># 示例
+condition = "{{str_has(resp.body, 'success')}}"
+# 返回布尔值</code></pre>
+
+替换文本
+<pre><code># 示例
+cleaned = "{{str_replace(text, '\r\n', '\n')}}"</code></pre>
+
+分割字符串
+<pre><code># 示例
+first_part = "{{str_split(path, '/')[0]}}"</code></pre>
+
+去除空白
+<pre><code># 示例
+clean_text = "{{str_trim('  hello  ')}}"
+# 结果: "hello"</code></pre>
+
+转为小写
+<pre><code># 示例
+lowercase = "{{str_lower('Hello World')}}"
+# 结果: "hello world"</code></pre>
+
+转为大写
+<pre><code># 示例
+uppercase = "{{str_upper('hello world')}}"
+# 结果: "HELLO WORLD"</code></pre>
+
+反转字符串
+<pre><code># 示例
+reversed = "{{str_rev('abc')}}"
+# 结果: "cba"</code></pre>
+
+重复字符串
+<pre><code># 示例
+padding = "{{str_repeat('A', 100)}}"</code></pre>
+
+编码转换
+<pre><code># 示例
+utf16 = "{{str_encode('test', 'utf-16le')}}"</code></pre>
+
+编码函数
+Base64编码
+<pre><code># 示例
+auth = "Basic {{enc_b64('admin:password')}}"
+# 结果: "Basic YWRtaW46cGFzc3dvcmQ="</code></pre>
+
+Base64解码
+<pre><code># 示例
+decoded = "{{enc_b64d('SGVsbG8gV29ybGQ=')}}"
+# 结果: "Hello World"</code></pre>
+
+URL编码
+<pre><code># 示例
+param = "name={{enc_url('John Doe')}}"
+# 结果: "name=John%20Doe"</code></pre>
+
+URL解码
+<pre><code># 示例
+decoded = "{{enc_urld('John%20Doe')}}"
+# 结果: "John Doe"</code></pre>
+
+十六进制编码
+<pre><code># 示例
+hex_data = "{{enc_hex('hello')}}"
+# 结果: "68656c6c6f"</code></pre>
+
+十六进制解码
+<pre><code># 示例
+original = "{{enc_hexd('68656c6c6f')}}"
+# 结果: "hello"</code></pre>
+
+HTML编码
+<pre><code># 示例
+safe = "{{enc_html('<script>alert(1)</script>')}}"
+# 结果: "&lt;script&gt;alert(1)&lt;/script&gt;"</code></pre>
+
+JSON编码
+<pre><code># 示例
+json_safe = "{{enc_json('He said "hello"')}}"
+# 结果: "He said \"hello\""</code></pre>
+
+哈希函数
+MD5哈希
+<pre><code># 示例
+hash = "{{hash_md5('password')}}"
+# 结果: "5f4dcc3b5aa765d61d8327deb882cf99"</code></pre>
+
+SHA1哈希
+<pre><code># 示例
+sha1 = "{{hash_sha1('data')}}"</code></pre>
+
+SHA256哈希
+<pre><code># 示例
+sha256 = "{{hash_sha256('secret')}}"</code></pre>
+
+SHA512哈希
+<pre><code># 示例
+sha512 = "{{hash_sha512('long data')}}"</code></pre>
+
+HMAC签名
+<pre><code># 示例
+signature = "{{hash_hmac('data', 'secret', 'sha256')}}"</code></pre>
+
+CRC32校验
+<pre><code># 示例
+checksum = "{{hash_crc32('file content')}}"</code></pre>
+
+Favicon哈希
+<pre><code># 示例
+fav_hash = "{{hash_favicon('http://example.com/favicon.ico')}}"</code></pre>
+
+随机函数
+随机整数
+<pre><code># 示例
+id = "{{rand_int(1000, 9999)}}"
+# 结果: 1234 (随机)</code></pre>
+
+随机字符串
+<pre><code># 示例
+token = "{{rand_str(32)}}"
+# 结果: "aBcDeFgHiJkLmNoPqRsTuVwXyZ012345"</code></pre>
+
+随机字符
+<pre><code># 示例
+random = "{{rand_char(10)}}"
+# 结果: "xK8p3qR7tY" (字母+数字)</code></pre>
+
+Base64随机字符串
+<pre><code># 示例
+secret = "{{rand_base(20)}}"
+# 结果: "aGVsbG8gd29ybGQK" (Base64编码的随机字节)</code></pre>
+
+生成UUID
+<pre><code># 示例
+uuid = "{{rand_uuid}}"
+# 结果: "123e4567-e89b-12d3-a456-426614174000"</code></pre>
+
+随机IP地址
+<pre><code># 示例
+ip = "{{rand_ip}}"
+# 结果: "192.168.1.100"</code></pre>
+
+随机MAC地址
+<pre><code># 示例
+mac = "{{rand_mac}}"
+# 结果: "00:1A:2B:3C:4D:5E"</code></pre>
+
+时间函数
+当前Unix时间戳
+<pre><code># 示例
+timestamp = "{{time_now}}"
+# 结果: 1630000000 (10位秒级时间戳)</code></pre>
+
+当前毫秒时间戳
+<pre><code># 示例
+ms = "{{time_ms}}"
+# 结果: 1630000000123 (13位毫秒时间戳)</code></pre>
+
+格式化时间
+<pre><code># 示例
+date = "{{time_fmt('2006-01-02 15:04:05')}}"
+# 结果: "2023-10-01 12:30:45"</code></pre>时间格式参考：
+<pre><code>2006 - 年
+01 - 月
+02 - 日
+15 - 时(24小时制)
+04 - 分
+05 - 秒
+Mon - 星期缩写
+Monday - 星期全称</code></pre>
+
+等待秒数
+<pre><code># 示例
+# 在请求间等待2秒
+delay = "{{time_wait(2)}}"</code></pre>
+
+Unix时间戳（同time_now）
+<pre><code># 示例
+ts = "{{time_unix}}"</code></pre>
+
+数学函数
+加法
+<pre><code># 示例
+sum = "{{math_add(1, 2, 3)}}"
+# 结果: 6</code></pre>
+
+减法
+<pre><code># 示例
+diff = "{{math_sub(10, 3)}}"
+# 结果: 7</code></pre>
+
+乘法
+<pre><code># 示例
+product = "{{math_mul(2, 3, 4)}}"
+# 结果: 24</code></pre>
+
+除法
+<pre><code># 示例
+quotient = "{{math_div(10, 3)}}"
+# 结果: 3.333...</code></pre>
+
+取模
+<pre><code># 示例
+remainder = "{{math_mod(10, 3)}}"
+# 结果: 1</code></pre>
+
+最小值
+<pre><code># 示例
+minimum = "{{math_min(5, 2, 8, 1)}}"
+# 结果: 1</code></pre>
+
+最大值
+<pre><code># 示例
+maximum = "{{math_max(5, 2, 8, 1)}}"
+# 结果: 8</code></pre>
+
+绝对值
+<pre><code># 示例
+abs_value = "{{math_abs(-10)}}"
+# 结果: 10</code></pre>
+
+幂运算
+<pre><code># 示例
+power = "{{math_pow(2, 10)}}"
+# 结果: 1024</code></pre>
+
+平方根
+<pre><code># 示例
+root = "{{math_sqrt(16)}}"
+# 结果: 4</code></pre>
+
+四舍五入
+<pre><code># 示例
+rounded = "{{math_round(3.14159, 2)}}"
+# 结果: 3.14</code></pre>
+
+📝 条件表达式
+逻辑表达式配置
+<pre><code>[logic]
+# DSL表达式中的可用变量：
+# resp.code    - HTTP状态码
+# resp.body    - 响应体内容
+# resp.header  - 响应头（字典）
+# resp.time    - 响应时间（秒）
+# resp.size    - 响应体大小（字节）
+# req.url      - 请求URL
+# req.host     - 请求主机
+# req.port     - 请求端口
+# req.method   - 请求方法
+# req.path     - 请求路径</code></pre>
+
+表达式语法
+<pre><code># 比较运算符
+"resp.code == 200"          # 等于
+"resp.code != 404"          # 不等于
+"resp.size > 100"           # 大于
+"resp.size >= 1000"         # 大于等于
+"resp.time < 2.5"           # 小于
+"resp.time <= 1.0"          # 小于等于
+# 逻辑运算符
+"resp.code == 200 && str_has(resp.body, 'success')"  # 与
+"resp.code == 200 || resp.code == 302"               # 或
+"!(resp.code >= 400)"                                # 非
+# 字符串操作
+"str_has(resp.body, 'error')"          # 包含
+"!str_has(resp.body, 'denied')"        # 不包含
+"str_has(resp.header['Server'], 'nginx')"  # 响应头包含
+"len(resp.body) > 100"                 # 长度判断
+# 范围判断
+"resp.size between 100 and 5000"       # 范围判断
+"resp.time in [0.1, 0.5, 1.0]"         # 在列表中
+"req.port not in [80, 443]"            # 不在列表中
+# 正则匹配
+"resp.body matches '\\d+\\.\\d+\\.\\d+\\.\\d+'"  # 正则匹配
+"resp.body !matches 'error|failure'"             # 不匹配正则
+# 类型判断
+"resp.header['Content-Type'] contains 'json'"    # 包含子串
+"resp.body starts with '<!DOCTYPE'"              # 以...开头
+"resp.body ends with '</html>'"                  # 以...结尾
+# 复合表达式
+"(resp.code == 200 || resp.code == 302) && resp.time < 3.0"
+"str_has(resp.body, 'admin') && !str_has(resp.body, 'denied')"</code></pre>示例配置：
+<pre><code>[logic]
+# 条件表达式列表
+conds = [
+    # 基本条件
+    "resp.code == 200",
+    "resp.time < 2.0",
+    
+    # 内容检查
+    "str_has(resp.body, 'Dashboard')",
+    "!str_has(resp.body, 'Error')",
+    
+    # 大小检查
+    "resp.size > 500 && resp.size < 10000",
+    
+    # 响应头检查
+    "str_has(resp.header, 'Set-Cookie')",
+    "resp.header['Content-Type'] contains 'html'",
+    
+    # 复杂逻辑
+    "(resp.code == 301 || resp.code == 302) && str_has(resp.header, 'Location')"
+]
+
+# 计算表达式（用于提取器）
+calcs = [
+    # 生成标识
+    "'req_' + hash_md5(str_join(req.host, req.path, time_now))",
+    
+    # 计算哈希
+    "hash_sha256(resp.body)",
+    
+    # 提取信息
+    "str_cut(resp.body, 0, 100)",
+    
+    # 组合信息
+    "str_join('size:', resp.size, ' time:', resp.time, ' code:', resp.code)"
+]</code></pre>
+
+🔗 多阶段流程
+阶段定义
+<pre><code>[[steps]]
+name = "string"        # 阶段名称，必填
+need = "string"        # 依赖的前置阶段名（可选）
+[steps.req]            # 该阶段的请求配置（同[req]）
+method = "string"
+path = ["string"]
+headers = {key = "value"}
+body = "string"
+[steps.matches]        # 该阶段的匹配器（同[[matches]]）
+# ...
+[steps.gets]           # 该阶段的提取器（同[[gets]]）
+# ...
+[steps.vars]           # 该阶段的局部变量
+# ...</code></pre>
+
+阶段间变量传递
+<pre><code># 第一阶段：登录
+[[steps]]
+name = "login"
+[steps.req]
+method = "POST"
+path = ["/login"]
+body = "username=admin&password=123456"
+[steps.gets]
+type = "regex"
+name = "session_id"
+patterns = ['session=([^;]+)']
+# 第二阶段：使用第一阶段提取的session_id
+[[steps]]
+name = "dashboard"
+need = "login"  # 依赖login阶段
+[steps.req]
+method = "GET"
+path = ["/admin"]
+headers = { "Cookie" = "session={{session_id}}" }</code></pre>
+
+条件执行
+<pre><code># 条件阶段执行
+[[steps]]
+name = "check_auth"
+[steps.req]
+method = "GET"
+path = ["/auth/check"]
+[steps.matches]
+type = "expr"
+exprs = ["resp.code == 200 && str_has(resp.body, 'authenticated')"]
+# 仅在check_auth成功时执行
+[[steps]]
+name = "admin_action"
+need = "check_auth"
+condition = "steps.check_auth.success"  # 前置阶段必须成功
+[steps.req]
+method = "POST"
+path = ["/admin/action"]</code></pre>
+
+🔄 OOB检测
+带外检测配置
+<pre><code>[oob]
+enable = true          # 是否启用OOB检测
+type = "enum"          # OOB服务类型：interact, dnslog, custom
+server = "string"      # 自定义服务器地址（type=custom时需要）
+timeout = 10           # 等待检测结果的超时时间（秒）
+payload = "string"     # 自定义载荷模板</code></pre>
+
+支持的OOB类型
+<pre><code># 使用InteractSH（默认）
+[oob]
+enable = true
+type = "interact"
+timeout = 15
+
+# 使用DNSLog.cn
+[oob]
+enable = true
+type = "dnslog"
+server = "dnslog.cn"  # 或其他DNSLog服务
+
+# 自定义OOB服务器
+[oob]
+enable = true
+type = "custom"
+server = "http://your-oob-server.com"
+payload = "{{rand_str(8)}}.{{domain}}"</code></pre>
+
+在请求中使用OOB
+<pre><code># 在请求参数中插入OOB载荷
+[req]
+path = ["/vuln?cmd=ping {{oob_domain}}"]
+body = '''
+{
+    "url": "http://{{oob_domain}}/test",
+    "callback": "http://{{oob_payload}}.your-server.com"
+}
+'''
+
+# 在匹配器中检测OOB
+[[matches]]
+type = "word"
+items = ["{{oob_detected}}"]  # 特殊变量，当OOB有回调时为true
+area = "oob"  # 特殊区域，表示检查OOB结果</code></pre>
+
+OOB特殊变量
+<pre><code># 自动生成的变量
+{{oob_domain}}      # OOB服务器域名，如: xyz.interact.sh
+{{oob_payload}}     # 唯一的载荷标识，如: abc123def
+{{oob_url}}         # 完整的OOB URL，如: http://abc123def.xyz.interact.sh
+{{oob_detected}}    # 布尔值，表示是否检测到OOB回调
+
+# 示例用法
+[req]
+path = ["/ssrf?url=http://{{oob_domain}}"]
+headers = { 
+    "User-Agent" = "{{oob_url}}",
+    "Referer" = "http://{{oob_payload}}.example.com"
+}
+
+[[matches]]
+type = "expr"
+exprs = ["{{oob_detected}} == true"]  # OOB检测成功则匹配</code></pre>
+
+⚙️ 配置选项
+<pre><code>[flow]
+retry = 3             # 重试次数（默认: 0）
+delay = "1s"          # 重试延迟（支持: "1s", "500ms", "2m"）
+timeout = 30          # 总超时时间（秒）
+stop_on_match = true  # 匹配成功后是否停止（默认: true）
+parallel = false      # 是否并行执行多个请求（默认: false）</code></pre>
+
+速率限制
+<pre><code>[rate]
+limit = 10            # 每秒请求数限制
+burst = 5             # 突发请求允许数
+max_retries = 3       # 最大重试次数</code></pre>
