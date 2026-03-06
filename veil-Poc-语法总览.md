@@ -57,39 +57,38 @@
 ## 1. 文件整体结构
 
 ```
-┌──────────────────────────────────────────────────────┐
-│  ## id: CVE-2021-44228             ← 模板唯一 ID    │
-│  ## name: Log4j2 RCE               ← 模板名称       │
-│  ## author: hack007x               ← 作者           │
-│  ## severity: critical             ← 严重级别       │
-│  ## cve: CVE-2021-44228            ← CVE 编号       │
-│  ## tags: log4j,rce,java           ← 标签           │
-│  ## description: ...               ← 漏洞描述       │
-│  ## affects: Apache Log4j 2.x      ← 影响范围       │
-│  ## reference: https://...         ← 参考链接       │
-│  ## cvss-score: 10.0               ← CVSS 评分      │
-│  ## shodan-query: ...              ← Shodan 搜索语法 │
-│  ## fofa-query: ...                ← FOFA 搜索语法   │
-│  ## verification: true             ← 是否已验证      │
-│                                                      │
-│  #$ payload = "test"               ← 单值变量       │
-│  #$ path = /a | /b | /c           ← 多值变量       │
-│  #$ user = @file(users.txt)       ← 文件加载变量    │
-│                                                      │
-│  METHOD /path HTTP/1.1  ← HTTP 请求行（必须）        │
-│  Header-Name: value     ← 请求头（可选）             │
-│                         ← 空行（分隔头与体）         │
-│  请求体内容             ← Body（可选）               │
-│                                                      │
-│  #@ attack: sniper      ← 攻击模式（可选）           │
-│  #@ directive: value    ← 请求级指令                 │
-│  #> extract: name=X,... ← 提取器                     │
-│                                                      │
-│  ---                    ← 多请求分隔符               │
-│                                                      │
-│  METHOD /path2 HTTP/1.1 ← 第二个请求块               │
-│  ...                                                 │
-└──────────────────────────────────────────────────────┘
+  ## id: CVE-2021-44228             ← 模板唯一 ID    
+  ## name: Log4j2 RCE               ← 模板名称      
+  ## author: hack007x               ← 作者           
+  ## severity: critical             ← 严重级别       
+  ## cve: CVE-2021-44228            ← CVE 编号       
+  ## tags: log4j,rce,java           ← 标签           
+  ## description: ...               ← 漏洞描述       
+  ## affects: Apache Log4j 2.x      ← 影响范围       
+  ## reference: https://...         ← 参考链接       
+  ## cvss-score: 10.0               ← CVSS 评分      
+  ## shodan-query: ...              ← Shodan 搜索语法 
+  ## fofa-query: ...                ← FOFA 搜索语法   
+  ## verification: true             ← 是否已验证      
+                                                      
+  #$ payload = "test"               ← 单值变量       
+  #$ path = /a | /b | /c            ← 多值变量       
+  #$ user = @file(users.txt)        ← 文件加载变量   
+                                                      
+  METHOD /path HTTP/1.1             ← HTTP 请求行（必须）        
+  Header-Name: value                ← 请求头（可选）             
+                                    ← 空行（分隔头与体）         
+  请求体内容                         ← Body（可选）               
+                                                      
+  #@ attack: sniper                 ← 攻击模式（可选）          
+  #@ directive: value               ← 请求级指令                 
+  #> extract: name=X,...            ← 提取器                     
+                                                      
+  ---                               ← 多请求分隔符               
+                                                      
+  METHOD /path2 HTTP/1.1            ← 第二个请求块               
+  ...                                                 
+
 ```
 
 **核心解析规则：**
